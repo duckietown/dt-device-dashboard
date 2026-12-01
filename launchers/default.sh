@@ -438,6 +438,24 @@ if [ -d "${WPA_DIR}" ]; then
     fi
 fi
 
+# DTSW-8650: the databases live in the compose-data volume, which outlives image updates, while
+# the duckietown_duckiedrone post_update (it installs the default missions) only runs when the
+# image is built. Re-run it when the package version differs from the one last applied to this
+# volume, so updated Duckiedrones get the new default mission. Other saved missions are kept.
+DRONE_PKG_DIR=/user-data/packages/duckietown_duckiedrone
+DRONE_MISSIONS_STAMP=/user-data/databases/.duckietown_duckiedrone_missions_version
+if [ -f "${DRONE_PKG_DIR}/VERSION" ] && [ -f "${DRONE_PKG_DIR}/post_update" ]; then
+    DRONE_PKG_VERSION=$(cat "${DRONE_PKG_DIR}/VERSION")
+    if [ "$(cat "${DRONE_MISSIONS_STAMP}" 2>/dev/null)" != "${DRONE_PKG_VERSION}" ]; then
+        echo "Installing the default missions of duckietown_duckiedrone v${DRONE_PKG_VERSION}..."
+        if COMPOSE_USERDATA_DIR=/user-data bash "${DRONE_PKG_DIR}/post_update"; then
+            echo "${DRONE_PKG_VERSION}" > "${DRONE_MISSIONS_STAMP}"
+        else
+            echo "WARNING: Could not install the default missions of duckietown_duckiedrone." >&2
+        fi
+    fi
+fi
+
 # make sure all databases belong to ${DT_USER_NAME}
 if [ -d /user-data/databases ]; then
     chown -R ${DT_USER_NAME}:${GNAME} /user-data/databases
