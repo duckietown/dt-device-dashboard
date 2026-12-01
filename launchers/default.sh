@@ -440,15 +440,30 @@ fi
 
 # DTSW-8650: the databases live in the compose-data volume, which outlives image updates, while
 # the duckietown_duckiedrone post_update (it installs the default missions) only runs when the
-# image is built. Re-run it when the package version differs from the one last applied to this
-# volume, so updated Duckiedrones get the new default mission. Other saved missions are kept.
+# image is built. When the package version differs from the one last applied to this volume,
+# install its default missions here, so updated Duckiedrones get the new default mission. Other
+# saved missions are kept, and so is each database's __metadata__.json (its access settings):
+# it is only created when missing.
 DRONE_PKG_DIR=/user-data/packages/duckietown_duckiedrone
+DRONE_MISSIONS_SRC=${DRONE_PKG_DIR}/data/private/default_missions
 DRONE_MISSIONS_STAMP=/user-data/databases/.duckietown_duckiedrone_missions_version
-if [ -f "${DRONE_PKG_DIR}/VERSION" ] && [ -f "${DRONE_PKG_DIR}/post_update" ]; then
+if [ -f "${DRONE_PKG_DIR}/VERSION" ] && [ -d "${DRONE_MISSIONS_SRC}" ]; then
     DRONE_PKG_VERSION=$(cat "${DRONE_PKG_DIR}/VERSION")
     if [ "$(cat "${DRONE_MISSIONS_STAMP}" 2>/dev/null)" != "${DRONE_PKG_VERSION}" ]; then
         echo "Installing the default missions of duckietown_duckiedrone v${DRONE_PKG_VERSION}..."
-        if COMPOSE_USERDATA_DIR=/user-data bash "${DRONE_PKG_DIR}/post_update"; then
+        missions_ok=1
+        for src_db in "${DRONE_MISSIONS_SRC}"/*/; do
+            db=/user-data/databases/data/$(basename "${src_db}")
+            mkdir -p "${db}" || missions_ok=0
+            for src in "${src_db}"*; do
+                name=$(basename "${src}")
+                if [ "${name}" = "__metadata__.json" ] && [ -e "${db}/${name}" ]; then
+                    continue
+                fi
+                cp "${src}" "${db}/${name}" || missions_ok=0
+            done
+        done
+        if [ "${missions_ok}" = "1" ]; then
             echo "${DRONE_PKG_VERSION}" > "${DRONE_MISSIONS_STAMP}"
         else
             echo "WARNING: Could not install the default missions of duckietown_duckiedrone." >&2
